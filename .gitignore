@@ -1,5 +1,7 @@
 # Dependencies
 node_modules/
+/Backend/jobs.sqlite*
+
 
 # Local environment files
 .env
