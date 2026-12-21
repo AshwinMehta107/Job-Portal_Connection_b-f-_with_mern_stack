@@ -9,6 +9,7 @@ node_modules/
 !.env.example
 !.env.*.example
 
+
 # Builds and test output
 dist/
 dist-ssr/

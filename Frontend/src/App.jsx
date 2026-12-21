@@ -45,6 +45,7 @@ const dateLabel = time => new Date(time).toLocaleString("en-IN", { dateStyle: "m
 async function request(path, body, method = "GET") {
   const res = await fetch("/api/" + path, {
     method,
+    signal: AbortSignal.timeout(15000),
     headers: body ? { "Content-Type": "application/json" } : {},
     body: JSON.stringify(body),
   });
@@ -110,7 +111,7 @@ export default function App() {
         setWorkspace(null);
         navigate("Dashboard");
       }
-      setError(err.message);
+      setError(err.name === "TimeoutError" ? "The portal took too long to respond. Refresh to check your session." : err.message);
     } finally {
       setBusy(false);
     }
@@ -119,7 +120,7 @@ export default function App() {
   if (workspace === undefined) return <main className="account">
     {error ? <div role="alert">{error} <button className="secondary" onClick={() => location.reload()}>Retry</button></div> : "Loading your workspace…"}
   </main>;
-  if (!workspace) return <Account submit={submit} busy={busy} error={error} />;
+  if (!workspace) return <Account submit={submit} busy={busy} error={error} setError={setError} />;
 
   const { user, jobs } = workspace;
   const titles = new Map(jobs.map(j => [j.id, j.title]));

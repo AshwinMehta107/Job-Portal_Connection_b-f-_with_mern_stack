@@ -1,24 +1,43 @@
 import { useEffect, useRef, useState } from "react";
 
-export function Account({ submit, error, busy }) {
+export function Account({ submit, error, busy, setError }) {
   const [register, setRegister] = useState(false);
+  function handleSubmit(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = Object.fromEntries(new FormData(form));
+    function invalid(name, message) {
+      setError(message);
+      form.elements.namedItem(name).focus();
+    }
+    if (register && !data.company.trim()) return invalid("company", "Enter your company name.");
+    if (!form.elements.email.validity.valid || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) {
+      return invalid("email", "Enter a valid work email, for example name@company.com.");
+    }
+    if (data.password.length < 8 || data.password.length > 128) {
+      return invalid("password", "Enter a password with 8 to 128 characters.");
+    }
+    submit(register ? "register" : "login", data);
+  }
   return (
     <main className="account">
       <section className="panel">
         <p className="eyebrow">Yuva Setu · Employer Panel</p>
         <h1>{register ? "Create your account" : "Welcome back"}</h1>
         <p>Manage job openings, applicants and interviews in one place.</p>
-        <form className="fields" onSubmit={e => {
-          e.preventDefault();
-          submit(register ? "register" : "login", Object.fromEntries(new FormData(e.currentTarget)));
-        }}>
+        <form className="fields" noValidate onSubmit={handleSubmit} onInput={() => setError("")}>
           {register && <label>Company name<input name="company" required maxLength={100} /></label>}
           <label>Work email<input type="email" autoComplete="username" name="email" required maxLength={254} /></label>
           <label>Password<input type="password" name="password" required minLength={8} maxLength={128}
             placeholder="At least 8 characters" autoComplete={register ? "new-password" : "current-password"} /></label>
           {error && <p role="alert">{error}</p>}
-          <button className="primary" disabled={busy}>{register ? "Create account" : "Sign in"}</button>
-          <button type="button" className="secondary" disabled={busy} onClick={() => setRegister(!register)}>
+          <button type="submit" className="primary" disabled={busy}>
+            {busy ? (register ? "Creating account…" : "Signing in…") : (register ? "Create account" : "Sign in")}
+          </button>
+          <button type="button" className="secondary" disabled={busy} onClick={() => {
+            setError("");
+            setRegister(!register);
+          }}>
             {register ? "Already registered? Sign in" : "New employer? Create account"}
           </button>
         </form>
