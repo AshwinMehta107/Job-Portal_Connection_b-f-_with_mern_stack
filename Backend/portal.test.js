@@ -1,7 +1,19 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const express = require("express");
+const { DatabaseSync } = require("node:sqlite");
 const createPortal = require("./portal");
+
+test("upgrades legacy jobs without assigning them to a new employer", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec("CREATE TABLE jobs (id INTEGER PRIMARY KEY, title TEXT, updatedAt INTEGER)");
+  db.exec("INSERT INTO jobs (title) VALUES ('Legacy job')");
+  createPortal(db);
+  createPortal(db);
+  assert.equal(db.prepare("SELECT title FROM jobs WHERE owner IS NULL").get().title, "Legacy job");
+  assert.equal(db.prepare("PRAGMA foreign_key_list(jobs)").get().table, "employers");
+});
 
 test("employer workflow and account isolation", async (t) => {
   const server = express().use("/api", createPortal(":memory:")).listen(0, "127.0.0.1");

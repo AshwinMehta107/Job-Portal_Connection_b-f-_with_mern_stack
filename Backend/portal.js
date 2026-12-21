@@ -15,7 +15,7 @@ function field(value, max = 100, required = true) {
 }
 
 function createPortal(filename) {
-  const db = new DatabaseSync(filename);
+  const db = filename instanceof DatabaseSync ? filename : new DatabaseSync(filename);
   db.exec(`
     PRAGMA foreign_keys = ON;
     CREATE TABLE IF NOT EXISTS employers (
@@ -35,6 +35,11 @@ function createPortal(filename) {
       UNIQUE(jobId, email)
     );
   `);
+  // Older installations created jobs before employer accounts existed.
+  // Leave any legacy jobs unassigned until their owner is known.
+  if (!db.prepare("PRAGMA table_info(jobs)").all().some(column => column.name === "owner")) {
+    db.exec("ALTER TABLE jobs ADD COLUMN owner INTEGER REFERENCES employers");
+  }
   const api = express.Router();
   api.use((req, res, next) => {
     res.set("Cache-Control", "no-store");
