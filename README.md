@@ -1,6 +1,6 @@
 # Yuva Setu employer portal
 
-Use Node.js 24 or 26 with built-in SQLite. The app was tested with Node 26.15.1.
+Use Node.js 26.1 or newer for the full test suite and Vercel deployment. The app was tested with Node 26.15.1.
 
 From the repository root, install dependencies once.
 
@@ -37,4 +37,14 @@ npm --prefix Frontend run lint
 npm --prefix Frontend run build
 ```
 
-API tests use an isolated in-memory database. The frontend build needs a same-origin /api route when served outside Vite.
+API tests use isolated in-memory databases and a mock private store.
+
+## Vercel
+
+The two projects were deployed from separate source folders. They are independent of GitHub pushes.
+
+1. Deploy `Backend/` as the Express project `job-portal-backend` on Node.js 26.x. Keep the private Blob store connected to the backend. Vercel supplies `BLOB_READ_WRITE_TOKEN` there. Never expose it to the frontend.
+2. Deploy `Frontend/` as the Vite project `job-portal-frontend`. Its `vercel.json` forwards `/api` to the backend's production domain. Update that destination if the backend domain changes.
+3. Check the backend root for a JSON status response. On the frontend, create an employer account, save a draft, then sign out and sign back in to verify persistence.
+
+Production data is separate from the local SQLite file. The backend loads a private SQLite snapshot per employer and conditionally replaces it on each save. If another request updated that workspace first, refresh and retry. This setup suits small workspaces. As data volume or concurrent editing grows, use a managed transactional database.

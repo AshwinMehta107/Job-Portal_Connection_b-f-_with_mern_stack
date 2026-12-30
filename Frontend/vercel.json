@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://job-portal-backend-one-pi.vercel.app/api/:path*"
+    }
+  ]
+}

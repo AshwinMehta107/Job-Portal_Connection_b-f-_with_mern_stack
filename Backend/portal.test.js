@@ -3,6 +3,48 @@ const assert = require("node:assert/strict");
 const express = require("express");
 const { DatabaseSync } = require("node:sqlite");
 const createPortal = require("./portal");
+const { openWorkspace } = require("./storage");
+const { BlobPreconditionFailedError } = require("@vercel/blob");
+
+function privateStore() {
+  const data = new Map();
+  return {
+    async get(path, options) {
+      assert.equal(options.access, "private");
+      assert.equal(options.useCache, false);
+      const saved = data.get(path);
+      if (!saved) return null;
+      const etag = options.headers?.["accept-encoding"] === "identity" ? saved.etag : "W/" + saved.etag;
+      return { stream: new Response(saved.bytes).body, blob: { etag } };
+    },
+    async put(path, bytes, options) {
+      assert.equal(options.access, "private");
+      assert.equal(options.addRandomSuffix, false);
+      const previous = data.get(path);
+      if (previous?.etag !== options.ifMatch) throw new BlobPreconditionFailedError();
+      if (!previous) assert.equal(options.allowOverwrite, false);
+      data.set(path, { bytes, etag: String(Number(previous?.etag || 0) + 1) });
+    },
+  };
+}
+
+test("a stale workspace cannot overwrite a newer save", async t => {
+  const store = privateStore();
+  const open = async () => {
+    const workspace = await openWorkspace("example", store);
+    t.after(() => workspace.db.close());
+    return workspace;
+  };
+  const initial = await open();
+  initial.db.exec("CREATE TABLE edits (value TEXT)");
+  await initial.save();
+  const a = await open();
+  const b = await open();
+  a.db.exec("INSERT INTO edits VALUES ('first')");
+  await a.save();
+  await assert.rejects(b.save(), BlobPreconditionFailedError);
+  assert.equal((await open()).db.prepare("SELECT value FROM edits").get().value, "first");
+});
 
 test("upgrades legacy jobs without assigning them to a new employer", (t) => {
   const db = new DatabaseSync(":memory:");
@@ -15,8 +57,14 @@ test("upgrades legacy jobs without assigning them to a new employer", (t) => {
   assert.equal(db.prepare("PRAGMA foreign_key_list(jobs)").get().table, "employers");
 });
 
-test("employer workflow and account isolation", async (t) => {
-  const server = express().use("/api", createPortal(":memory:")).listen(0, "127.0.0.1");
+test("local employer workflow and account isolation", t => workflow(t, ":memory:"));
+test("employer workflow and account isolation across private snapshots", t => {
+  const store = privateStore();
+  return workflow(t, key => openWorkspace(key, store));
+});
+
+async function workflow(t, source) {
+  const server = express().use("/api", createPortal(source)).listen(0, "127.0.0.1");
   t.after(() => server.close());
   await require("node:events").once(server, "listening");
   let cookie = "";
@@ -67,4 +115,4 @@ test("employer workflow and account isolation", async (t) => {
   const final = await request("workspace");
   assert.equal(final.jobs[0].status, "Closed");
   assert.equal(final.applicants[0].interview, null);
-});
+}

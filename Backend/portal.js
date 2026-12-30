@@ -1,6 +1,7 @@
 const express = require("express");
 const { DatabaseSync } = require("node:sqlite");
-const { randomBytes, scrypt, timingSafeEqual } = require("node:crypto");
+const { createHash, randomBytes, scrypt, timingSafeEqual } = require("node:crypto");
+const { BlobPreconditionFailedError } = require("@vercel/blob");
 const deriveKey = require("node:util").promisify(scrypt);
 
 const token = () => randomBytes(32).toString("hex");
@@ -14,8 +15,7 @@ function field(value, max = 100, required = true) {
   return value.trim();
 }
 
-function createPortal(filename) {
-  const db = filename instanceof DatabaseSync ? filename : new DatabaseSync(filename);
+function initialize(db) {
   db.exec(`
     PRAGMA foreign_keys = ON;
     CREATE TABLE IF NOT EXISTS employers (
@@ -40,6 +40,21 @@ function createPortal(filename) {
   if (!db.prepare("PRAGMA table_info(jobs)").all().some(column => column.name === "owner")) {
     db.exec("ALTER TABLE jobs ADD COLUMN owner INTEGER REFERENCES employers");
   }
+}
+
+function createPortal(source) {
+  const remote = typeof source === "function";
+  const local = remote ? null : source instanceof DatabaseSync ? source : new DatabaseSync(source);
+  if (local) initialize(local);
+
+  async function connect(res, key) {
+    if (local) return { db: local, save: async () => {} };
+    const workspace = await source(key);
+    res.once("close", () => workspace.db.close());
+    initialize(workspace.db);
+    return workspace;
+  }
+
   const api = express.Router();
   api.use((req, res, next) => {
     res.set("Cache-Control", "no-store");
@@ -58,6 +73,8 @@ function createPortal(filename) {
         password.length < 8 || password.length > 128) {
       return res.status(400).json({ error: "Enter a valid email and an 8–128 character password." });
     }
+    const key = remote ? createHash("sha256").update(email).digest("hex") : "";
+    const { db, save } = await connect(res, key);
     let owner;
     if (req.path === "/register") {
       const company = field(req.body.company);
@@ -75,40 +92,50 @@ function createPortal(filename) {
       }
       owner = user.id;
     }
-    const session = token();
+    const session = key + token();
     db.prepare("DELETE FROM sessions WHERE expires<=?").run(Date.now());
     db.prepare("INSERT INTO sessions VALUES (?, ?, ?)").run(session, owner, Date.now() + lifetime);
-    res.cookie("yuva", session, { httpOnly: true, sameSite: "strict", maxAge: lifetime });
+    await save();
+    res.cookie("yuva", session, { httpOnly: true, secure: remote, sameSite: "strict", maxAge: lifetime });
     res.json({ ok: true });
   });
 
-  api.use((req, res, next) => {
-    const session = req.headers.cookie?.match(/(?:^|;\s*)yuva=([a-f0-9]{64})(?:;|$)/)?.[1];
-    const user = session && db.prepare(`SELECT id, email, company, website, about FROM employers
+  api.use(async (req, res, next) => {
+    // On Vercel the prefix selects a workspace. The full token must match a live session.
+    const session = req.headers.cookie?.match(/(?:^|;\s*)yuva=([a-f0-9]+)(?:;|$)/)?.[1];
+    if (session?.length !== (remote ? 128 : 64)) return res.status(401).json({ error: "Please sign in." });
+    const { db, save } = await connect(res, session.slice(0, 64));
+    const user = db.prepare(`SELECT id, email, company, website, about FROM employers
       JOIN sessions ON owner=id WHERE token=? AND expires>?`).get(session, Date.now());
     if (!user) return res.status(401).json({ error: "Please sign in." });
     req.user = user;
+    req.db = db;
+    req.saveWorkspace = save;
     req.sessionToken = session;
     next();
   });
-  api.post("/logout", (req, res) => {
-    db.prepare("DELETE FROM sessions WHERE token=?").run(req.sessionToken);
+  api.post("/logout", async (req, res) => {
+    req.db.prepare("DELETE FROM sessions WHERE token=?").run(req.sessionToken);
+    await req.saveWorkspace();
     res.clearCookie("yuva").json({ ok: true });
   });
   api.get("/workspace", (req, res) => {
+    const db = req.db;
     const jobs = db.prepare("SELECT * FROM jobs WHERE owner=? ORDER BY updatedAt DESC, id DESC").all(req.user.id);
     const applicants = db.prepare(`SELECT a.* FROM applicants a JOIN jobs j ON a.jobId=j.id
       WHERE j.owner=? ORDER BY a.id DESC`).all(req.user.id);
     res.json({ user: req.user, jobs, applicants });
   });
-  api.put("/profile", (req, res) => {
+  api.put("/profile", async (req, res) => {
     const { company, website, about } = req.body;
-    db.prepare("UPDATE employers SET company=?, website=?, about=? WHERE id=?")
+    req.db.prepare("UPDATE employers SET company=?, website=?, about=? WHERE id=?")
       .run(field(company), field(website, 250, false), field(about, 2000, false), req.user.id);
+    await req.saveWorkspace();
     res.json({ ok: true });
   });
 
-  function saveJob(req, res) {
+  async function saveJob(req, res) {
+    const db = req.db;
     const { title, location, type, description, status } = req.body;
     if (!["Full-time", "Part-time", "Contract", "Internship"].includes(type) ||
         !["Draft", "Active", "Closed"].includes(status)) {
@@ -125,12 +152,14 @@ function createPortal(filename) {
       db.prepare(`INSERT INTO jobs (title, location, type, description, status, updatedAt, owner)
         VALUES (?, ?, ?, ?, ?, ?, ?)`).run(...values);
     }
+    await req.saveWorkspace();
     res.json({ ok: true });
   }
   api.post("/jobs", saveJob);
   api.put("/jobs/:id", saveJob);
 
-  api.post("/applicants", (req, res) => {
+  api.post("/applicants", async (req, res) => {
+    const db = req.db;
     const { jobId, name } = req.body;
     const email = field(req.body.email, 254).toLowerCase();
     const job = db.prepare("SELECT id FROM jobs WHERE id=? AND owner=? AND status='Active'")
@@ -141,23 +170,29 @@ function createPortal(filename) {
     const result = db.prepare(`INSERT INTO applicants (jobId, name, email, createdAt)
       VALUES (?, ?, ?, ?) ON CONFLICT(jobId, email) DO NOTHING`).run(job.id, field(name), email, Date.now());
     if (!result.changes) return res.status(409).json({ error: "Applicant already added to this job." });
+    await req.saveWorkspace();
     res.json({ ok: true });
   });
-  api.put("/applicants/:id", (req, res) => {
+  api.put("/applicants/:id", async (req, res) => {
     const { stage, interview, details } = req.body;
     const scheduled = stage === "Interview";
     if (!["New", "Shortlisted", "Rejected", "Interview"].includes(stage) ||
         (scheduled && (!Number.isSafeInteger(interview) || interview <= Date.now() || interview > 8640000000000000))) {
       return res.status(400).json({ error: "Select a valid stage and future interview time." });
     }
-    const result = db.prepare(`UPDATE applicants SET stage=?, interview=?, details=?
+    const result = req.db.prepare(`UPDATE applicants SET stage=?, interview=?, details=?
       WHERE id=? AND jobId IN (SELECT id FROM jobs WHERE owner=?)`)
       .run(stage, scheduled ? interview : null, scheduled ? field(details, 300) : "", req.params.id, req.user.id);
     if (!result.changes) return res.sendStatus(404);
+    await req.saveWorkspace();
     res.json({ ok: true });
   });
   api.use((err, req, res, next) => {
+    if (err instanceof BlobPreconditionFailedError) {
+      return res.status(409).json({ error: "Workspace changed. Refresh and try again." });
+    }
     const status = err.status || 500;
+    if (status >= 500) console.error("Portal request failed", err.name, err.code);
     res.status(status).json({ error: status === 400 && !err.type ? err.message : "Unable to process this request." });
   });
   return api;
