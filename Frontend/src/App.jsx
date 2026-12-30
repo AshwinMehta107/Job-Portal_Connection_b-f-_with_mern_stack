@@ -17,6 +17,8 @@ const icons = {
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   check: '<circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  moon: '<path d="M20.9 13.4A9 9 0 0 1 10.6 3.1a7 7 0 1 0 10.3 10.3Z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5"/>',
 };
 function Icon({ name, size = 20 }) {
   return (
@@ -31,6 +33,28 @@ function Icon({ name, size = 20 }) {
       strokeLinejoin='round'
       dangerouslySetInnerHTML={{ __html: icons[name] }}
     />
+  );
+}
+
+function ThemeToggle() {
+  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme);
+  const next = theme === "dark" ? "light" : "dark";
+  const label = `Switch to ${next} mode`;
+
+  function toggle() {
+    document.documentElement.dataset.theme = next;
+    setTheme(next);
+    try {
+      localStorage.setItem("yuva-setu-theme", next);
+    } catch {
+      // The theme still works for this visit.
+    }
+  }
+
+  return (
+    <button type="button" className="theme-toggle" aria-label={label} title={label} onClick={toggle}>
+      <Icon name={next === "dark" ? "moon" : "sun"} />
+    </button>
   );
 }
 
@@ -118,9 +142,10 @@ export default function App() {
   }
 
   if (workspace === undefined) return <main className="account">
+    <ThemeToggle />
     {error ? <div role="alert">{error} <button className="secondary" onClick={() => location.reload()}>Retry</button></div> : "Loading your workspace…"}
   </main>;
-  if (!workspace) return <Account submit={submit} busy={busy} error={error} setError={setError} />;
+  if (!workspace) return <Account submit={submit} busy={busy} error={error} setError={setError} themeToggle={<ThemeToggle />} />;
 
   const { user, jobs } = workspace;
   const titles = new Map(jobs.map(j => [j.id, j.title]));
@@ -152,7 +177,10 @@ export default function App() {
   return (
     <div className="portal-shell">
       <aside className="sidebar">
-        <div className="brand"><div className="brand-mark">◈</div><span>Yuva Setu</span></div>
+        <div className="brand">
+          <div className="brand-mark">◈</div><span>Yuva Setu</span>
+          <ThemeToggle />
+        </div>
         <nav className="side-scroll">
           <p className="panel-label">Employer Panel</p>
           {sections.map(([label, icon]) => (

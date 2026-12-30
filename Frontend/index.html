@@ -2,6 +2,16 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      let theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      try {
+        const saved = localStorage.getItem("yuva-setu-theme");
+        if (saved === "dark" || saved === "light") theme = saved;
+      } catch {
+        // Keep the device preference when storage is unavailable.
+      }
+      document.documentElement.dataset.theme = theme;
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Yuva Setu | Employer Panel</title>

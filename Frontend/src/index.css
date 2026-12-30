@@ -1,12 +1,54 @@
 @import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap");
+:root {
+  color-scheme: light;
+  --page: #f6f8fc;
+  --surface: #fff;
+  --text: #101d36;
+  --muted: #546581;
+  --border: #e2e8f2;
+  --field: #fff;
+  --field-border: #cfd9e6;
+  --accent: #175bbb;
+  --focus: #2774df;
+  --tint: #f3f7fe;
+  --tint-border: #d5e3f8;
+  --tint-text: #174b99;
+  --hover: #e1edff;
+  --tag: #e6effe;
+  --glow: #e2edff;
+  --backdrop: #11234175;
+  --error: #b02636;
+  --success: #157147;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0d1524;
+  --surface: #172338;
+  --text: #edf3ff;
+  --muted: #afbed5;
+  --border: #30405a;
+  --field: #101b2e;
+  --field-border: #506581;
+  --accent: #8cbcff;
+  --focus: #79b2ff;
+  --tint: #203553;
+  --tint-border: #39567c;
+  --tint-text: #b7d6ff;
+  --hover: #2b466c;
+  --tag: #23426b;
+  --glow: #1b355d;
+  --backdrop: #030812b3;
+  --error: #ffabb4;
+  --success: #74dfac;
+}
 * {
   box-sizing: border-box;
 }
 body {
   margin: 0;
   min-width: 320px;
-  background: #f5f8fd;
-  color: #101d36;
+  background: var(--page);
+  color: var(--text);
   font-family: "DM Sans", Arial, sans-serif;
 }
 button,

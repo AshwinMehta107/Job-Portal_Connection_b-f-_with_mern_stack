@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-export function Account({ submit, error, busy, setError }) {
+export function Account({ submit, error, busy, setError, themeToggle }) {
   const [register, setRegister] = useState(false);
   function handleSubmit(event) {
     event.preventDefault();
@@ -22,7 +22,10 @@ export function Account({ submit, error, busy, setError }) {
   return (
     <main className="account">
       <section className="panel">
-        <p className="eyebrow">Yuva Setu · Employer Panel</p>
+        <div className="account-header">
+          <p className="eyebrow">Yuva Setu · Employer Panel</p>
+          {themeToggle}
+        </div>
         <h1>{register ? "Create your account" : "Welcome back"}</h1>
         <p>Manage job openings, applicants and interviews in one place.</p>
         <form className="fields" noValidate onSubmit={handleSubmit} onInput={() => setError("")}>
